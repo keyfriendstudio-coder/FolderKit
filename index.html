@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>FolderKit</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#6b7385;--bd:#d9dde5;--ac:#2f6fed;--ac-tx:#fff;--bad:#c93c3c;--ok:#1f8a4c}
+@media(prefers-color-scheme:dark){:root{--bg:#161a22;--card:#1f2430;--tx:#e6e9f0;--mut:#8f98ab;--bd:#323a4b;--ac:#4b86ff;--bad:#ef6b6b;--ok:#4cc084}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;gap:4px;padding:10px 14px 0;border-bottom:1px solid var(--bd)}
+header button{border:0;background:none;color:var(--mut);padding:8px 14px;border-bottom:2px solid transparent;cursor:pointer;font:inherit}
+header button.on{color:var(--tx);border-color:var(--ac);font-weight:600}
+main{padding:14px;max-width:900px;margin:auto}
+section{display:none}section.on{display:block}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 3px}
+input,select{width:100%;padding:7px 9px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);font:inherit}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button,.row>.fit{flex:none}
+button{padding:7px 12px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx);cursor:pointer;font:inherit}
+button:hover{border-color:var(--ac)}
+button.pri{background:var(--ac);color:var(--ac-tx);border-color:var(--ac);font-weight:600}
+button.mini{padding:2px 7px;font-size:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px;margin-top:12px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:700px){.cols{grid-template-columns:1fr}}
+ul.prev{list-style:none;margin:0;padding-left:16px;font-family:Consolas,monospace;font-size:13px}
+ul.prev.r{padding:0}li.f::before{content:"📁 "}.cl{color:var(--mut)}
+.nodo{margin:2px 0 2px 18px}.nodo.r{margin-left:0}
+.fila{display:flex;gap:4px;align-items:center;padding:2px;border-radius:6px}
+.fila.sobre,#zona.sobre{outline:2px dashed var(--ac)}
+.fila input{padding:3px 6px}.asa{cursor:grab;color:var(--mut);user-select:none}
+.chip{display:inline-flex;gap:4px;margin:2px 0 2px 34px;padding:0 6px;font-size:12px;background:var(--bg);border:1px solid var(--bd);border-radius:10px}
+.chip b{cursor:pointer;color:var(--bad)}
+#msg{margin-top:10px;white-space:pre-wrap}.ok{color:var(--ok)}.err{color:var(--bad)}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <button data-t="crear" class="on">Crear proyecto</button>
+  <button data-t="editor">Editor de plantillas</button>
+</header>
+<main>
+<section id="crear" class="on">
+  <label>Plantilla</label><select id="plantilla"></select>
+  <div class="cols">
+    <div>
+      <label>Prefijo <small>[PREFIJO]</small></label><input id="prefijo">
+      <label>Nombre del proyecto <small>[NOMBRE]</small></label><input id="nombre" placeholder="Luna_Tenis" autofocus>
+      <label>Carpeta de destino</label>
+      <div class="row"><input id="destino" readonly><button id="elegir">Examinar…</button></div>
+      <p><button id="crearBtn" class="pri">Crear estructura</button></p>
+      <div id="msg"></div>
+    </div>
+    <div class="card" style="margin-top:10px"><small>Vista previa</small><ul class="prev r" id="prev"></ul></div>
+  </div>
+</section>
+
+<section id="editor">
+  <div class="row">
+    <select id="selEd"></select>
+    <button id="nueva">Nueva</button><button id="borrar">Eliminar</button>
+  </div>
+  <div class="cols">
+    <div><label>Nombre de la plantilla</label><input id="edNombre"></div>
+    <div><label>Prefijo por defecto</label><input id="edPrefijo"></div>
+  </div>
+  <label>Carpeta principal <small>variables: [PREFIJO] [NOMBRE] [AÑO] [FECHA]</small></label><input id="edRaiz">
+  <div class="card" id="zona">
+    <div class="row" style="margin-bottom:6px">
+      <small class="fit">Arrastra ⠿ sobre otra carpeta (dentro) o aquí (a la raíz)</small>
+      <button id="addRaiz" class="mini fit">+ Carpeta</button>
+      <button id="numRaiz" class="mini fit" title="Numerar 01_, 02_…">#</button>
+    </div>
+    <div id="arbol"></div>
+  </div>
+</section>
+</main>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const base = p => p.split(/[\\/]/).pop();
+let api, datos = [], idx = 0, timer, arrastrado = null, origen = null;
+
+const act = () => datos[idx];
+const nuevoNodo = (nombre = "Nueva carpeta") => ({ nombre, archivos: [], hijos: [] });
+
+/* ---------- variables ---------- */
+function vars() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return { PREFIJO: $("#prefijo").value.trim(), NOMBRE: $("#nombre").value.trim(),
+           ANO: String(d.getFullYear()), FECHA: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` };
+}
+const sustituir = (t, v) => t.replace(/\[(PREFIJO|NOMBRE|A[ÑN]O|FECHA)\]/gi, (_, k) => v[k.toUpperCase().replace("Ñ", "N")]);
+const resolver = (nodos, v) => nodos.map(n => ({ nombre: sustituir(n.nombre, v), archivos: n.archivos, hijos: resolver(n.hijos, v) }));
+
+/* ---------- persistencia ---------- */
+const guardar = () => { clearTimeout(timer); timer = setTimeout(() => api.guardar_plantillas(datos), 400); };
+
+/* ---------- pestaña Crear ---------- */
+function pintarPreview() {
+  const v = vars(), t = act();
+  const lista = (nodos, r) => {
+    const ul = el("ul", { className: "prev" + (r ? " r" : "") });
+    nodos.forEach(n => ul.append(el("li", { className: "f" }, n.nombre, n.archivos.length ? ` 📎${n.archivos.length}` : "", lista(n.hijos))));
+    return ul;
+  };
+  const raiz = sustituir(t.raiz, v);
+  $("#prev").replaceChildren(el("li", { className: "f" }, raiz, lista(resolver(t.arbol, v))));
+}
+
+function pintarSelectores() {
+  for (const s of ["#plantilla", "#selEd"])
+    $(s).replaceChildren(...datos.map((t, i) => el("option", { value: i, textContent: t.nombre })));
+  $("#plantilla").value = $("#selEd").value = idx;
+}
+
+function elegirPlantilla(i) {
+  idx = +i; $("#plantilla").value = $("#selEd").value = idx;
+  $("#prefijo").value = act().prefijo;
+  $("#edNombre").value = act().nombre; $("#edPrefijo").value = act().prefijo; $("#edRaiz").value = act().raiz;
+  pintarPreview(); pintarArbol();
+}
+
+async function crear() {
+  const msg = $("#msg"), t = act(), v = vars();
+  const falla = t => { msg.className = "err"; msg.textContent = t; };
+  if (!$("#destino").value) return falla("Elige una carpeta de destino.");
+  if (/\[NOMBRE\]/i.test(t.raiz) && !v.NOMBRE) return falla("Escribe el nombre del proyecto.");
+  const r = await api.crear_estructura($("#destino").value, sustituir(t.raiz, v), resolver(t.arbol, v));
+  if (!r.ok) return falla(r.error);
+  msg.className = "ok"; msg.textContent = "✔ Creado en " + r.ruta;
+  if (r.faltantes.length) { msg.className = "err"; msg.textContent += "\n⚠ Archivos no encontrados (no se copiaron):\n" + r.faltantes.join("\n"); }
+  if (r.omitidos.length) msg.textContent += "\nYa existían (no se sobrescribieron): " + r.omitidos.join(", ");
+}
+
+/* ---------- pestaña Editor ---------- */
+const contiene = (a, b) => a === b || a.hijos.some(h => contiene(h, b));
+function mover(lista) {
+  if (!arrastrado) return;
+  origen.splice(origen.indexOf(arrastrado), 1);
+  lista.push(arrastrado);
+  arrastrado = origen = null; cambio();
+}
+function numerar(lista) {
+  const w = Math.max(2, String(lista.length).length);
+  lista.forEach((n, i) => n.nombre = String(i + 1).padStart(w, "0") + "_" + n.nombre.replace(/^\d+_/, ""));
+  cambio();
+}
+function cambio() { guardar(); pintarArbol(); pintarPreview(); }
+
+function pintarNodo(n, lista) {
+  const i = lista.indexOf(n);
+  const asa = el("span", { className: "asa", textContent: "⠿", draggable: true, title: "Arrastrar" });
+  const fila = el("div", { className: "fila" });
+  asa.ondragstart = e => { arrastrado = n; origen = lista; e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "n"); e.dataTransfer.setDragImage(fila, 0, 0); };
+  asa.ondragend = () => { arrastrado = origen = null; };
+  fila.ondragover = e => { if (arrastrado && !contiene(arrastrado, n)) { e.preventDefault(); e.stopPropagation(); fila.classList.add("sobre"); } };
+  fila.ondragleave = () => fila.classList.remove("sobre");
+  fila.ondrop = e => { e.preventDefault(); e.stopPropagation(); mover(n.hijos); };
+
+  const nombre = el("input", { value: n.nombre, oninput: () => { n.nombre = nombre.value; guardar(); pintarPreview(); } });
+  const btn = (txt, title, fn, dis) => el("button", { className: "mini", textContent: txt, title, disabled: !!dis, onclick: fn });
+  const swap = d => { [lista[i], lista[i + d]] = [lista[i + d], lista[i]]; cambio(); };
+  fila.append(asa, nombre,
+    btn("📎", "Adjuntar archivos base", async () => { const r = await api.elegir_archivos(); if (r.length) { n.archivos = [...new Set([...n.archivos, ...r])]; cambio(); } }),
+    btn("+", "Añadir subcarpeta", () => { n.hijos.push(nuevoNodo()); cambio(); }),
+    btn("#", "Numerar subcarpetas", () => numerar(n.hijos), !n.hijos.length),
+    btn("↑", "Subir", () => swap(-1), i === 0),
+    btn("↓", "Bajar", () => swap(1), i === lista.length - 1),
+    btn("🗑", "Eliminar", () => { lista.splice(i, 1); cambio(); }));
+
+  const caja = el("div", { className: "nodo" }, fila);
+  n.archivos.forEach(a => caja.append(el("span", { className: "chip", title: a }, base(a), el("b", { textContent: "×", onclick: () => { n.archivos = n.archivos.filter(x => x !== a); cambio(); } }))));
+  n.hijos.forEach(h => caja.append(pintarNodo(h, n.hijos)));
+  return caja;
+}
+function pintarArbol() {
+  const t = act();
+  $("#arbol").replaceChildren(...t.arbol.map(n => { const c = pintarNodo(n, t.arbol); c.classList.add("r"); return c; }));
+}
+
+/* ---------- eventos ---------- */
+function ligar() {
+  document.querySelectorAll("header button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("header button, section").forEach(e => e.classList.remove("on"));
+    b.classList.add("on"); $("#" + b.dataset.t).classList.add("on");
+  });
+  $("#plantilla").onchange = $("#selEd").onchange = e => elegirPlantilla(e.target.value);
+  $("#prefijo").oninput = $("#nombre").oninput = pintarPreview;
+  $("#elegir").onclick = async () => { const r = await api.elegir_carpeta(); if (r) $("#destino").value = r; };
+  $("#crearBtn").onclick = crear;
+
+  const campo = (id, k, extra) => $(id).oninput = e => { act()[k] = e.target.value; guardar(); extra?.(); };
+  campo("#edNombre", "nombre", pintarSelectores);
+  campo("#edPrefijo", "prefijo", () => { $("#prefijo").value = act().prefijo; pintarPreview(); });
+  campo("#edRaiz", "raiz", pintarPreview);
+
+  $("#nueva").onclick = () => {
+    datos.push({ id: "t" + Date.now(), nombre: "Nueva plantilla", prefijo: "", raiz: "[PREFIJO]_[NOMBRE]", arbol: [nuevoNodo("01_Carpeta")] });
+    pintarSelectores(); elegirPlantilla(datos.length - 1); guardar();
+  };
+  $("#borrar").onclick = () => {
+    if (datos.length < 2 || !confirm(`¿Eliminar «${act().nombre}»?`)) return;
+    datos.splice(idx, 1); pintarSelectores(); elegirPlantilla(0); guardar();
+  };
+  $("#addRaiz").onclick = () => { act().arbol.push(nuevoNodo()); cambio(); };
+  $("#numRaiz").onclick = () => numerar(act().arbol);
+  const zona = $("#zona");
+  zona.ondragover = e => { if (arrastrado) { e.preventDefault(); zona.classList.add("sobre"); } };
+  zona.ondragleave = e => { if (e.target === zona) zona.classList.remove("sobre"); };
+  zona.ondrop = e => { e.preventDefault(); zona.classList.remove("sobre"); mover(act().arbol); };
+}
+
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  [datos, $("#destino").value] = await Promise.all([api.cargar_plantillas(), api.obtener_ruta_inicial()]);
+  const norm = ns => (Array.isArray(ns) ? ns : []).map(n => ({ nombre: String(n?.nombre ?? "Carpeta"), archivos: Array.isArray(n?.archivos) ? n.archivos : [], hijos: norm(n?.hijos) }));
+  datos = datos.map((t, i) => ({ id: t.id ?? "t" + i, nombre: t.nombre ?? "Plantilla", prefijo: t.prefijo ?? "", raiz: t.raiz ?? "[PREFIJO]_[NOMBRE]", arbol: norm(t.arbol) }));
+  ligar(); pintarSelectores(); elegirPlantilla(0);
+  $("#nombre").focus();
+});
+</script>
+</body>
+</html>

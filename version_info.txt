@@ -1,0 +1,29 @@
+# Metadatos del .exe (Propiedades > Detalles). Un ejecutable sin ellos es más sospechoso para los antivirus.
+# CAMBIA CompanyName por tu nombre/empresa real (y mantenlo igual en instalador.iss).
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable('040A04B0', [
+        StringStruct('CompanyName', 'TU NOMBRE O EMPRESA'),
+        StringStruct('FileDescription', 'FolderKit - Creador de estructuras de carpetas'),
+        StringStruct('FileVersion', '1.0.0.0'),
+        StringStruct('InternalName', 'FolderKit'),
+        StringStruct('LegalCopyright', 'Copyright (c) TU NOMBRE O EMPRESA'),
+        StringStruct('OriginalFilename', 'FolderKit.exe'),
+        StringStruct('ProductName', 'FolderKit'),
+        StringStruct('ProductVersion', '1.0.0.0')
+      ])
+    ]),
+    VarFileInfo([VarStruct('Translation', [0x040A, 1200])])
+  ]
+)
