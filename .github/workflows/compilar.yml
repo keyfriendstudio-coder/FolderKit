@@ -1,0 +1,61 @@
+name: Compilar FolderKit
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      # --onedir y --noupx: son las dos opciones que más reducen falsos positivos.
+      # Nunca uses --onefile ni UPX: autoextraen/empaquetan y los antivirus lo penalizan.
+      - name: Empaquetar con PyInstaller
+        shell: pwsh
+        run: |
+          $opts = @(
+            "--noconfirm", "--clean", "--onedir", "--windowed", "--noupx",
+            "--name", "FolderKit",
+            "--version-file", "version_info.txt",
+            "--add-data", "index.html;.",
+            "--exclude-module", "tkinter",
+            "--exclude-module", "unittest",
+            "--exclude-module", "pydoc",
+            "--exclude-module", "test"
+          )
+          if (Test-Path icono.ico) { $opts += @("--icon", "icono.ico") }
+          pyinstaller @opts app.py
+
+      - name: Compilar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc instalador.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Calcular SHA-256
+        shell: pwsh
+        run: |
+          Get-FileHash salida\*.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } |
+            Tee-Object salida\SHA256.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FolderKit-Instalador-Windows
+          path: salida/*
